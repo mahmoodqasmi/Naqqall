@@ -186,10 +186,6 @@ MIT License
 
 See the LICENSE file for details.
 
-## Author
-
-Naqqall Development Team
-
 ------------------------------------------------------------
 
-Naqqall - A simple USB image writer, built with FreeBSD in mind.
+Enjoy Naqqall!
