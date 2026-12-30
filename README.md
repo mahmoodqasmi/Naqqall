@@ -1,5 +1,5 @@
 # Naqqall - USB Image Writer
-
+<img src="images/naqqall_icon.png" alt="Naqqall" width="100">
 Naqqall is a lightweight, GTK-based desktop application for writing
 operating system images to USB storage devices primarily aimed at FreeBSD and GhostBSD.
 
