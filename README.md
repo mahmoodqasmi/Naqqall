@@ -46,7 +46,7 @@ image-writing workflow without modifying the destination device.
 ## Supported Platforms
 
 Primary target:
-- FreeBSD
+- FreeBSD / GhostBSD
 
 Additional target:
 - Linux
