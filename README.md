@@ -99,20 +99,69 @@ the Linux distribution and desktop environment.
 
 ## Building
 
-Compile the application using GTK 3 and pkg-config:
+Naqqall includes a Makefile to simplify compilation and
+installation.
 
-    cc -Wall -Wextra -o naqall main.c \
-        $(pkg-config --cflags --libs gtk+-3.0)
+The Makefile uses pkg-config to locate the GTK 3 development
+headers and libraries automatically.
 
-On FreeBSD, ensure that the GTK 3 and pkg-config paths are
-available to the compiler.
+To compile the application, run:
 
-Replace main.c with your actual source filename if necessary.
+    make
 
-For additional compiler diagnostics, use:
+This builds the executable:
 
-    cc -Wall -Wextra -Wpedantic -o naqall main.c \
-        $(pkg-config --cflags --libs gtk+-3.0)
+    ./naqqall
+
+The Makefile uses the following build configuration:
+
+- Compiler: cc
+- Source file: src/main.c
+- Target executable: naqqall
+- GTK version: GTK 3
+- Compiler warnings: -Wall -Wextra
+- Optimization: -O2
+
+### Build Requirements
+
+Ensure the following tools and development libraries are
+installed before building:
+
+- GCC or Clang.
+- GNU Make.
+- pkg-config.
+- GTK 3 development libraries.
+
+### Cleaning the Build
+
+To remove the compiled executable:
+
+    make clean
+
+### Installing
+
+To install Naqqall into /usr/local/bin:
+
+    sudo make install
+
+The Makefile supports DESTDIR for staged installations.
+For example:
+
+    make install DESTDIR=/tmp/naqqall-stage
+
+The resulting executable will be installed under:
+
+    /tmp/naqqall-stage/usr/local/bin/naqqall
+
+### Available Make Targets
+
+- make        - Compile Naqqall.
+- make clean  - Remove the compiled executable.
+- make install - Install the executable into /usr/local/bin.
+
+The Makefile uses the system C compiler and GTK 3 libraries,
+allowing the same basic build process to be used on FreeBSD
+and Linux.
 
 ## Running
 
