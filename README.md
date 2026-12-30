@@ -35,6 +35,13 @@ image-writing workflow without modifying the destination device.
 - Display a confirmation dialog before writing.
 - Simulation mode for testing without modifying storage devices.
 - Privileged image writing support.
+- Display selected image and destination information.
+- Separate device discovery and image-writing operations to
+  accommodate platform differences.
+- Use system disk-writing utilities rather than implementing
+  low-level disk access directly.
+- Provide safeguards against accidentally selecting an
+  undersized destination device.
 
 ## Supported Platforms
 
@@ -47,6 +54,11 @@ Additional target:
 Other BSD systems may be supported in the future, depending on
 device discovery, privilege management, and system compatibility.
 
+Platform-specific functionality may differ between operating
+systems. In particular, storage device discovery, device naming,
+and privilege escalation are handled differently by FreeBSD
+and Linux.
+
 ## Requirements
 
 - FreeBSD or Linux.
@@ -55,6 +67,9 @@ device discovery, privilege management, and system compatibility.
 - pkg-config.
 - Appropriate system utilities for disk image writing.
 - Administrative privileges for accessing raw storage devices.
+
+A working graphical desktop environment is also required to run
+the GTK application.
 
 ## Dependencies
 
@@ -68,6 +83,9 @@ Install the required packages using pkg:
 
 Alternatively, use the Clang compiler included with FreeBSD.
 
+Depending on the implementation, additional system headers or
+development packages may be required for storage device discovery.
+
 ### Linux (Debian, Ubuntu and derivatives)
 
     sudo apt install build-essential
@@ -75,6 +93,9 @@ Alternatively, use the Clang compiler included with FreeBSD.
     sudo apt install pkg-config
     sudo apt install util-linux
     sudo apt install policykit-1
+
+The required privilege-management package may vary depending on
+the Linux distribution and desktop environment.
 
 ## Building
 
@@ -88,6 +109,11 @@ available to the compiler.
 
 Replace main.c with your actual source filename if necessary.
 
+For additional compiler diagnostics, use:
+
+    cc -Wall -Wextra -Wpedantic -o naqall main.c \
+        $(pkg-config --cflags --libs gtk+-3.0)
+
 ## Running
 
 Launch the application:
@@ -99,6 +125,10 @@ actual image writing.
 
 Privilege escalation and disk-writing commands may differ
 between FreeBSD and Linux.
+
+The application should normally be launched from the desktop
+user's session. Privileges should be requested only when
+required for the actual disk-writing operation.
 
 ## Usage
 
@@ -113,6 +143,9 @@ between FreeBSD and Linux.
 
 To perform actual image writing, uncheck "Simulate Only"
 before clicking "Flash Image".
+
+Before proceeding, verify that the selected destination is
+the intended removable storage device.
 
 ## Simulation Mode
 
@@ -132,6 +165,101 @@ When disabled:
 
 Simulation mode is enabled by default for safety.
 
+Simulation mode is intended to test the application's workflow
+and validation logic. It does not guarantee that a real write
+operation will succeed, since actual device access, permissions,
+hardware condition, and operating-system behavior are not tested
+by a simulated operation.
+
+## Image Formats
+
+Naqqall is designed to accept common disk image formats:
+
+- .img - General-purpose disk images.
+- .iso - Optical disc and operating system installation images.
+- .raw - Raw disk image files.
+- .xz - XZ-compressed image files.
+
+File selection support does not necessarily mean that every
+format is automatically decompressed or transformed before
+writing.
+
+In particular, compressed .xz images require decompression
+support before they can be written as their original disk image
+contents. This functionality should be verified in the current
+implementation.
+
+## Device Discovery
+
+Naqqall is intended to identify available storage devices and
+present them in a selectable list.
+
+The device list can be refreshed to detect devices connected
+after the application has started.
+
+Device discovery is platform-dependent:
+
+FreeBSD commonly identifies USB storage devices using device
+names such as:
+
+    /dev/da0
+    /dev/da1
+
+Linux commonly identifies USB storage devices using names such as:
+
+    /dev/sdb
+    /dev/sdc
+
+These examples are not guaranteed device names. Actual names
+depend on the hardware, storage controller, kernel, and
+operating-system configuration.
+
+Device discovery should distinguish physical storage devices
+from their individual partitions wherever possible.
+
+## Image Validation and Capacity Checks
+
+Before writing an image, Naqqall checks the selected image
+and destination device.
+
+The intended validation process includes:
+
+- Confirming that an image file has been selected.
+- Checking that the selected image can be accessed.
+- Determining the image size.
+- Confirming that a destination device has been selected.
+- Determining the available destination capacity.
+- Preventing an image from being written when it exceeds the
+  destination capacity.
+
+Capacity checks are important because writing an image to a
+device that is too small will result in an incomplete or
+unusable installation medium.
+
+The destination device should always be checked before the
+write operation begins.
+
+## Image Writing
+
+Actual image writing is a destructive operation.
+
+The selected image is written directly to the destination
+storage device using an appropriate system utility.
+
+Depending on the operating system, the required command,
+privilege mechanism, and device access method may differ.
+
+The application should ensure that:
+- The destination device is correctly identified.
+- The user has confirmed the operation.
+- The required permissions are available.
+- The write operation is executed against the selected device.
+- The result of the writing operation is checked.
+
+A successful write should ideally be followed by appropriate
+completion reporting and, where supported, device
+synchronization to ensure pending writes have been flushed.
+
 ## Safety Warning
 
 WARNING: Writing an image to a storage device will destroy
@@ -144,20 +272,28 @@ Selecting the wrong device can result in permanent data loss.
 Pay particular attention to device naming conventions:
 
 FreeBSD:
+
     /dev/da0
     /dev/da1
 
 Linux:
+
     /dev/sdb
     /dev/sdc
 
 Device names vary depending on the hardware and operating
 system configuration.
 
-Never assume that a particular device name will always
-refer to the same physical device.
+Never assume that a particular device name will always refer
+to the same physical device.
 
 Simulation mode is recommended when testing the application.
+
+Do not disconnect the destination device while an image is
+being written.
+
+Do not shut down the computer or interrupt the writing process
+until the operation has completed.
 
 ## Project Status
 
@@ -175,6 +311,11 @@ of the current development effort.
 
 Platform-specific device discovery and privileged image
 writing are being developed and tested.
+
+Some functionality may be incomplete or behave differently
+depending on the operating system. In particular, compressed
+image handling, device discovery, privilege escalation, and
+write-progress reporting may require further development.
 
 ## License
 
