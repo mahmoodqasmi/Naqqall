@@ -1,7 +1,7 @@
 
 /*
  * Naqqall - USB Image Burning Application
- *
+ * copyright (c) 2026 Mahmood Shakir Qasmi
  * GTK 3
  *
  * Targets:
