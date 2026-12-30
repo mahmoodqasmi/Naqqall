@@ -1,23 +1,45 @@
+/***********************************************************\
+######################## MIT License ########################
+######### Copyright (c) 2026 Mahmood Shakir Qasmi ###########
 
-/*
- * Naqqall - USB Image Burning Application
- * copyright (c) 2026 Mahmood Shakir Qasmi
- * GTK 3
- *
- * Targets:
- *   Debian 13
- *   FreeBSD 15
- *   OpenBSD (device discovery not implemented)
- *
- * Window: 800 x 400 pixels, non-resizable.
- *
- * Image writing is NOT implemented.
- */
+Permission is hereby granted, free of charge, to any person 
+obtaining a copy of this software and associated documentation 
+files (the "Software"), to deal in the Software without 
+restriction, including without limitation the rights to use, 
+copy, modify, merge, publish, distribute, sublicense, and/or 
+sell copies of the Software, and to permit persons to whom the 
+Software is furnished to do so, subject to the following 
+conditions:
+
+The above copyright notice and this permission notice shall be 
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, 
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES 
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND 
+NONINFRINGEMENT.
+\***********************************************************/
 
 #include <gtk/gtk.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+
+#include <glib/gstdio.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/ioctl.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+
+#ifdef __linux__
+#include <linux/fs.h>
+#endif
+
+#ifdef __FreeBSD__
+#include <sys/disk.h>
+#endif
 
 #define WINDOW_WIDTH  800
 #define WINDOW_HEIGHT 400
@@ -28,8 +50,7 @@
  * Data structures
  * ============================================================ */
 
-typedef struct
-{
+typedef struct{
     GtkWidget *window;
     GtkWidget *image_entry;
     GtkWidget *device_combo;
@@ -40,8 +61,7 @@ typedef struct
 } Naqqall;
 
 
-typedef struct
-{
+typedef struct{
     gchar *name;
     gchar *path;
     gchar *device;
@@ -70,14 +90,15 @@ void naqall_test_devices(void);
 
 void refresh_devices(GtkButton *button, gpointer user_data);
 
+static gboolean naqall_get_image_size(const gchar *path, guint64 *size, GError **error);
+static gboolean naqall_get_device_size(const gchar *path, guint64 *size, GError **error);
 
 /* ============================================================
  * Status
  * ============================================================ */
 
 static void
-set_status(Naqqall *app, const gchar *message)
-{
+set_status(Naqqall *app, const gchar *message){
     gtk_label_set_text(
         GTK_LABEL(app->status),
                        message
@@ -90,8 +111,7 @@ set_status(Naqqall *app, const gchar *message)
  * ============================================================ */
 
 void
-naqall_device_free(gpointer data)
-{
+naqall_device_free(gpointer data){
     NaqqallDevice *device = data;
 
     if (!device)
@@ -109,10 +129,10 @@ naqall_device_free(gpointer data)
 
 
 void
-naqall_device_list_free(GList *devices)
-{
+naqall_device_list_free(GList *devices){
     g_list_free_full(devices, naqall_device_free);
 }
+
 
 
 /* ============================================================
@@ -149,9 +169,11 @@ select_image(GtkButton *button, gpointer data)
                                 filter
     );
 
-    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT)
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) ==
+        GTK_RESPONSE_ACCEPT)
     {
-        gchar *filename = gtk_file_chooser_get_filename(
+        gchar *filename =
+        gtk_file_chooser_get_filename(
             GTK_FILE_CHOOSER(dialog)
         );
 
@@ -160,9 +182,32 @@ select_image(GtkButton *button, gpointer data)
                            filename
         );
 
-        g_free(filename);
+        if (g_file_test(filename, G_FILE_TEST_IS_REGULAR) &&
+            g_access(filename, R_OK) == 0)
+        {
+            gtk_widget_set_sensitive(
+                app->device_combo,
+                TRUE
+            );
 
-        set_status(app, "Image selected.");
+            set_status(app, "Image selected.");
+        }
+        else
+        {
+            gtk_widget_set_sensitive(
+                app->device_combo,
+                FALSE
+            );
+
+            gtk_entry_set_text(
+                GTK_ENTRY(app->image_entry),
+                               ""
+            );
+
+            set_status(app, "Cannot read selected image.");
+        }
+
+        g_free(filename);
     }
 
     gtk_widget_destroy(dialog);
@@ -174,8 +219,7 @@ select_image(GtkButton *button, gpointer data)
  * ============================================================ */
 
 static void
-populate_device_combo(Naqqall *app)
-{
+populate_device_combo(Naqqall *app){
     GtkComboBoxText *combo =
     GTK_COMBO_BOX_TEXT(app->device_combo);
 
@@ -226,8 +270,7 @@ populate_device_combo(Naqqall *app)
  * ============================================================ */
 
 void
-refresh_devices(GtkButton *button, gpointer user_data)
-{
+refresh_devices(GtkButton *button, gpointer user_data){
     (void)button;
 
     Naqqall *app = user_data;
@@ -241,8 +284,7 @@ refresh_devices(GtkButton *button, gpointer user_data)
  * ============================================================ */
 
 static void
-burn_image(GtkButton *button, gpointer data)
-{
+burn_image(GtkButton *button, gpointer data){
     (void)button;
 
     Naqqall *app = data;
@@ -262,6 +304,8 @@ burn_image(GtkButton *button, gpointer data)
     g_print("[DEBUG] Device: %s\n",
             device ? device : "(NULL)");
 
+
+
     if (!image[0] || !device)
     {
         set_status(
@@ -271,6 +315,104 @@ burn_image(GtkButton *button, gpointer data)
 
         return;
     }
+
+
+
+    /* ========================================================
+     * Check image and destination capacity
+     * ======================================================== */
+
+    guint64 image_size = 0;
+    guint64 device_size = 0;
+
+    GError *size_error = NULL;
+
+    if (!naqall_get_image_size(
+        image,
+        &image_size,
+        &size_error))
+    {
+        set_status(app, "Cannot read image size.");
+
+        GtkWidget *info = gtk_message_dialog_new(
+            GTK_WINDOW(app->window),
+                                                 GTK_DIALOG_MODAL,
+                                                 GTK_MESSAGE_ERROR,
+                                                 GTK_BUTTONS_OK,
+                                                 "%s",
+                                                 size_error->message
+        );
+
+        gtk_dialog_run(GTK_DIALOG(info));
+        gtk_widget_destroy(info);
+
+        g_clear_error(&size_error);
+
+        return;
+    }
+
+    if (!naqall_get_device_size(
+        device,
+        &device_size,
+        &size_error))
+    {
+        set_status(app, "Cannot determine device capacity.");
+
+        GtkWidget *info = gtk_message_dialog_new(
+            GTK_WINDOW(app->window),
+                                                 GTK_DIALOG_MODAL,
+                                                 GTK_MESSAGE_ERROR,
+                                                 GTK_BUTTONS_OK,
+                                                 "%s",
+                                                 size_error->message
+        );
+
+        gtk_dialog_run(GTK_DIALOG(info));
+        gtk_widget_destroy(info);
+
+        g_clear_error(&size_error);
+
+        return;
+    }
+
+    if (image_size > device_size)
+    {
+        gchar *image_str = g_format_size(image_size);
+        gchar *device_str = g_format_size(device_size);
+
+        set_status(app, "Image is too large for destination.");
+
+        GtkWidget *info = gtk_message_dialog_new(
+            GTK_WINDOW(app->window),
+                                                 GTK_DIALOG_MODAL,
+                                                 GTK_MESSAGE_ERROR,
+                                                 GTK_BUTTONS_OK,
+                                                 "The selected image is too large!\n\n"
+                                                 "Image size: %s\n"
+                                                 "Device capacity: %s\n\n"
+                                                 "Please select a larger USB device.",
+                                                 image_str,
+                                                 device_str
+        );
+
+        gtk_dialog_run(GTK_DIALOG(info));
+        gtk_widget_destroy(info);
+
+        g_free(image_str);
+        g_free(device_str);
+
+        return;
+    }
+
+    g_print("[DEBUG] Image size: %" G_GUINT64_FORMAT "\n",
+            image_size);
+
+    g_print("[DEBUG] Device capacity: %" G_GUINT64_FORMAT "\n",
+            device_size);
+
+    /* ========================================================
+     * Confirmation dialog
+     * ======================================================== */
 
     GtkWidget *dialog = gtk_message_dialog_new(
         GTK_WINDOW(app->window),
@@ -292,34 +434,123 @@ burn_image(GtkButton *button, gpointer data)
 
     gtk_widget_destroy(dialog);
 
-    if (response == GTK_RESPONSE_YES)
-    {
-        //g_print("[DEBUG] YES response received!\n");
-
-        set_status(
-            app,
-            "Image writing is not implemented."
-        );
+    if (response == GTK_RESPONSE_YES){
+        set_status(app, "Simulating image writing...");
 
         GtkWidget *info = gtk_message_dialog_new(
             GTK_WINDOW(app->window),
                                                  GTK_DIALOG_MODAL,
                                                  GTK_MESSAGE_INFO,
                                                  GTK_BUTTONS_OK,
-                                                 "Image writing is not implemented!"
+                                                 "Simulation completed successfully!\n\n"
+                                                 "No data was written to the USB device."
         );
 
         gtk_dialog_run(GTK_DIALOG(info));
         gtk_widget_destroy(info);
     }
-    else if (response == GTK_RESPONSE_NO)
-    {
+    /*if (response == GTK_RESPONSE_YES){
+        g_print("[DEBUG] Starting image writing...\n");
+
+        set_status(app, "Writing image to USB device...");
+
+        gtk_widget_set_sensitive(app->burn_button, FALSE);
+
+        gchar *argv[] =
+        {
+            "pkexec",
+            "dd",
+            g_strdup_printf("if=%s", image),
+            g_strdup_printf("of=%s", device),
+            "bs=4M",
+            "status=progress",
+            "conv=fsync",
+            NULL
+        };
+
+        GError *error = NULL;
+        gint exit_status = 0;
+
+        gboolean success = g_spawn_sync(
+            NULL,
+            argv,
+            NULL,
+            G_SPAWN_SEARCH_PATH,
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+            &exit_status,
+            &error
+        );
+
+        g_free(argv[2]);
+        g_free(argv[3]);
+
+        gtk_widget_set_sensitive(app->burn_button, TRUE);
+
+        if (!success){
+            g_print("[ERROR] Failed to execute dd: %s\n",
+                    error->message);
+
+            set_status(app, "Failed to start image writing.");
+
+            GtkWidget *info = gtk_message_dialog_new(
+                GTK_WINDOW(app->window),
+                                                     GTK_DIALOG_MODAL,
+                                                     GTK_MESSAGE_ERROR,
+                                                     GTK_BUTTONS_OK,
+                                                     "Failed to start image writing:\n%s",
+                                                     error->message
+            );
+
+            gtk_dialog_run(GTK_DIALOG(info));
+            gtk_widget_destroy(info);
+
+            g_error_free(error);
+        }
+        else if (WIFEXITED(exit_status) && WEXITSTATUS(exit_status) == 0){
+            g_print("[DEBUG] Image writing completed successfully.\n");
+
+            set_status(app, "Image writing completed successfully.");
+
+            GtkWidget *info = gtk_message_dialog_new(
+                GTK_WINDOW(app->window),
+                                                     GTK_DIALOG_MODAL,
+                                                     GTK_MESSAGE_INFO,
+                                                     GTK_BUTTONS_OK,
+                                                     "Image successfully written to:\n%s",
+                                                     device
+            );
+
+            gtk_dialog_run(GTK_DIALOG(info));
+            gtk_widget_destroy(info);
+        }
+        else{
+            g_print("[ERROR] dd failed. Exit status: %d\n",
+                    exit_status);
+
+            set_status(app, "Image writing failed.");
+
+            GtkWidget *info = gtk_message_dialog_new(
+                GTK_WINDOW(app->window),
+                                                     GTK_DIALOG_MODAL,
+                                                     GTK_MESSAGE_ERROR,
+                                                     GTK_BUTTONS_OK,
+                                                     "Image writing failed!\n\n"
+                                                     "Please check the image and destination device."
+            );
+
+            gtk_dialog_run(GTK_DIALOG(info));
+            gtk_widget_destroy(info);
+        }
+    }*/
+    else if (response == GTK_RESPONSE_NO){
         g_print("[DEBUG] NO response received!\n");
 
         set_status(app, "Operation cancelled.");
     }
-    else
-    {
+    else{
         g_print("[DEBUG] Unexpected response: %d\n", response);
 
         set_status(app, "Unexpected confirmation dialog response.");
@@ -336,8 +567,7 @@ burn_image(GtkButton *button, gpointer data)
  * ============================================================ */
 
 static void
-apply_css(void)
-{
+apply_css(void){
     /*    const char *css =
      *
      " window {"                 *
@@ -417,16 +647,14 @@ apply_css(void)
         &error
     );
 
-    if (error)
-    {
+    if (error){
         g_warning("CSS loading failed: %s", error->message);
         g_clear_error(&error);
     }
 
     GdkScreen *screen = gdk_screen_get_default();
 
-    if (screen)
-    {
+    if (screen){
         gtk_style_context_add_provider_for_screen(
             screen,
             GTK_STYLE_PROVIDER(provider),
@@ -443,8 +671,7 @@ apply_css(void)
  * ============================================================ */
 
 int
-main(int argc, char *argv[])
-{
+main(int argc, char *argv[]){
     gtk_init(&argc, &argv);
 
     Naqqall app = {0};
@@ -614,6 +841,9 @@ main(int argc, char *argv[])
 
     app.device_combo = gtk_combo_box_text_new();
 
+    /* Disabled until an image is selected. */
+    gtk_widget_set_sensitive(app.device_combo, FALSE);
+
     gtk_widget_set_hexpand(app.device_combo, TRUE);
 
     GtkWidget *refresh_button = gtk_button_new_with_label("Refresh");
@@ -764,8 +994,7 @@ main(int argc, char *argv[])
 #ifdef __linux__
 
 GList *
-naqall_detect_linux_devices(void)
-{
+naqall_detect_linux_devices(void){
     gchar *output = NULL;
     gchar *error = NULL;
     gint status = 0;
@@ -913,221 +1142,186 @@ naqall_detect_linux_devices(void)
  * FreeBSD device discovery
  * ============================================================ */
 
-GList *
-naqall_detect_freebsd_devices(void)
-{
-    #ifdef __FreeBSD__
+#ifdef __FreeBSD__
 
-    GList *devices = NULL;
+typedef struct{
+    GList *devices;
 
-    gchar *argv[] = {
-        "geom",
-        "disk",
-        "list",
-        NULL
-    };
+} FreeBSDDeviceList;
 
-    gchar *output = NULL;
-    GError *error = NULL;
-    gint exit_status = 0;
 
-    if (!g_spawn_sync(
-        NULL,
-        argv,
-        NULL,
-        G_SPAWN_SEARCH_PATH,
-        NULL,
-        NULL,
-        &output,
-        NULL,
-        &exit_status,
-        &error))
+/*
+ * Check whether a disk belongs to a USB mass-storage device.
+ */
+
+static gboolean
+naqall_freebsd_is_usb(struct devinfo_dev *dev){
+    devinfo_handle_t parent_handle = dev->dd_parent;
+
+    while (parent_handle != 0)
     {
-        g_warning(
-            "GEOM discovery failed: %s",
-            error ? error->message : "Unknown error"
-        );
+        struct devinfo_dev *parent =
+        devinfo_handle_to_device(parent_handle);
 
-        g_clear_error(&error);
-        g_free(output);
+        if (!parent)
+            break;
 
-        return NULL;
-    }
-
-    if (!g_spawn_check_wait_status(exit_status, &error))
-    {
-        g_warning(
-            "GEOM returned an error: %s",
-            error ? error->message : "Unknown error"
-        );
-
-        g_clear_error(&error);
-        g_free(output);
-
-        return NULL;
-    }
-
-    gchar **lines = g_strsplit(output, "\n", -1);
-
-    gchar *name = NULL;
-    gchar *model = NULL;
-    gchar *size = NULL;
-
-    for (gint i = 0; lines[i] != NULL; i++)
-    {
-        gchar *line = g_strstrip(lines[i]);
-
-        if (g_str_has_prefix(line, "Geom name:"))
+        if ((parent->dd_drivername &&
+            g_str_equal(parent->dd_drivername, "umass")) ||
+            (parent->dd_name &&
+            g_str_has_prefix(parent->dd_name, "umass")))
         {
-            /*
-             * Save the previous disk.
-             */
+            return TRUE;
+        }
 
-            if (name)
-            {
-                NaqqallDevice *device = g_new0(
-                    NaqqallDevice,
-                    1
-                );
+        parent_handle = parent->dd_parent;
+    }
 
-                device->path = g_strdup_printf(
-                    "/dev/%s",
-                    name
-                );
+    return FALSE;
+}
 
-                device->device = g_strdup(device->path);
 
-                device->model = g_strdup(
-                    model ? model : name
-                );
+/*
+ * Add a USB disk to the device list.
+ */
 
-                device->size = g_strdup(
-                    size ? size : "Unknown"
-                );
+static void
+naqall_freebsd_add_disk(
+    struct devinfo_dev *dev,
+    FreeBSDDeviceList *list){
+    if (!dev->dd_name || !dev->dd_drivername)
+        return;
 
-                device->transport = g_strdup("Unknown");
+    if (!g_str_equal(dev->dd_drivername, "da"))
+        return;
 
-                device->name = g_strdup_printf(
-                    "%s (%s) - %s",
-                                               device->model,
-                                               device->size,
-                                               device->path
-                );
+    if (!naqall_freebsd_is_usb(dev))
+        return;
 
-                /*
-                 * GEOM does not establish USB attachment.
-                 * Do not claim this is a USB device.
-                 */
+    gchar *path = g_strdup_printf(
+        "/dev/%s",
+        dev->dd_name
+    );
 
-                device->is_usb = FALSE;
-                device->removable = FALSE;
+    gchar *size = g_strdup("Unknown");
 
-                devices = g_list_append(
-                    devices,
-                    device
-                );
-            }
+    gint fd = open(path, O_RDONLY | O_NONBLOCK);
 
-            g_free(name);
-            g_free(model);
+    if (fd >= 0){
+        off_t media_size = 0;
+
+        if (ioctl(fd, DIOCGMEDIASIZE, &media_size) == 0 &&
+            media_size > 0)
+        {
             g_free(size);
 
-            name = g_strdup(
-                g_strstrip(line + strlen("Geom name:"))
-            );
-
-            model = NULL;
-            size = NULL;
-        }
-        else if (g_str_has_prefix(line, "Mediasize:"))
-        {
-            gchar *value = g_strstrip(
-                line + strlen("Mediasize:")
-            );
-
-            gchar *end = NULL;
-
-            guint64 bytes = g_ascii_strtoull(
-                value,
-                &end,
-                10
-            );
-
-            if (end != value)
-            {
-                g_free(size);
-                size = g_format_size(bytes);
-            }
-        }
-        else if (g_str_has_prefix(line, "descr:"))
-        {
-            g_free(model);
-
-            model = g_strdup(
-                g_strstrip(line + strlen("descr:"))
+            size = g_format_size(
+                (guint64)media_size
             );
         }
+
+        close(fd);
     }
 
-    /*
-     * Save the final disk.
-     */
+    const gchar *model =
+    dev->dd_desc && dev->dd_desc[0]
+    ? dev->dd_desc
+    : dev->dd_name;
 
-    if (name)
-    {
-        NaqqallDevice *device = g_new0(
-            NaqqallDevice,
-            1
-        );
+    NaqqallDevice *device = g_new0(
+        NaqqallDevice,
+        1
+    );
 
-        device->path = g_strdup_printf(
-            "/dev/%s",
-            name
-        );
+    device->path = g_strdup(path);
+    device->device = g_strdup(path);
 
-        device->device = g_strdup(device->path);
+    device->model = g_strdup(model);
+    device->size = g_strdup(size);
+    device->transport = g_strdup("USB");
 
-        device->model = g_strdup(
-            model ? model : name
-        );
+    device->name = g_strdup_printf(
+        "%s (%s) - %s",
+                                   device->model,
+                                   device->size,
+                                   device->path
+    );
 
-        device->size = g_strdup(
-            size ? size : "Unknown"
-        );
+    device->is_usb = TRUE;
+    device->removable = TRUE;
 
-        device->transport = g_strdup("Unknown");
+    list->devices = g_list_append(
+        list->devices,
+        device
+    );
 
-        device->name = g_strdup_printf(
-            "%s (%s) - %s",
-                                       device->model,
-                                       device->size,
-                                       device->path
-        );
-
-        device->is_usb = FALSE;
-        device->removable = FALSE;
-
-        devices = g_list_append(
-            devices,
-            device
-        );
-    }
-
-    g_free(name);
-    g_free(model);
+    g_free(path);
     g_free(size);
-
-    g_strfreev(lines);
-    g_free(output);
-
-    return devices;
-
-    #else
-
-    return NULL;
-
-    #endif
 }
+
+
+/*
+ * Recursively traverse the FreeBSD device tree.
+ */
+
+static int
+naqall_freebsd_visit_device(
+    struct devinfo_dev *dev,
+    void *data){
+    FreeBSDDeviceList *list = data;
+
+    naqall_freebsd_add_disk(dev, list);
+
+    devinfo_foreach_device_child(
+        dev,
+        naqall_freebsd_visit_device,
+        data
+    );
+
+    return 0;
+}
+
+
+/*
+ * Main FreeBSD device discovery function.
+ */
+
+GList *
+naqall_detect_freebsd_devices(void){
+    FreeBSDDeviceList list = { NULL };
+
+    if (devinfo_init() != 0){
+        g_warning(
+            "Could not initialize FreeBSD device information."
+        );
+
+        return NULL;
+    }
+
+    struct devinfo_dev *root =
+    devinfo_handle_to_device(DEVINFO_ROOT_DEVICE);
+
+    if (!root){
+        g_warning(
+            "Could not retrieve FreeBSD device tree."
+        );
+
+        devinfo_free();
+
+        return NULL;
+    }
+
+    naqall_freebsd_visit_device(
+        root,
+        &list
+    );
+
+    devinfo_free();
+
+    return list.devices;
+}
+
+#endif
 
 
 /* ============================================================
@@ -1135,8 +1329,7 @@ naqall_detect_freebsd_devices(void)
  * ============================================================ */
 
 GList *
-naqall_detect_openbsd_devices(void)
-{
+naqall_detect_openbsd_devices(void){
     #ifdef __OpenBSD__
 
     g_warning(
@@ -1154,8 +1347,7 @@ naqall_detect_openbsd_devices(void)
  * ============================================================ */
 
 GList *
-naqall_detect_devices(void)
-{
+naqall_detect_devices(void){
     #ifdef __linux__
 
     return naqall_detect_linux_devices();
@@ -1182,8 +1374,7 @@ naqall_detect_devices(void)
  * ============================================================ */
 
 void
-naqall_test_devices(void)
-{
+naqall_test_devices(void){
     GList *devices = naqall_detect_devices();
 
     g_print(
@@ -1216,3 +1407,211 @@ naqall_test_devices(void)
 
          naqall_device_list_free(devices);
 }
+
+
+/* ============================================================
+ * Image size
+ * ============================================================ */
+
+static gboolean
+naqall_get_image_size(
+    const gchar *path,
+    guint64 *size,
+    GError **error)
+{
+    GStatBuf st;
+
+    if (g_stat(path, &st) != 0)
+    {
+        g_set_error(
+            error,
+            G_FILE_ERROR,
+            g_file_error_from_errno(errno),
+                    "Cannot access image: %s",
+                    g_strerror(errno)
+        );
+
+        return FALSE;
+    }
+
+    if (!S_ISREG(st.st_mode) || st.st_size <= 0)
+    {
+        g_set_error_literal(
+            error,
+            G_FILE_ERROR,
+            G_FILE_ERROR_INVAL,
+            "Image must be a non-empty regular file."
+        );
+
+        return FALSE;
+    }
+
+    *size = (guint64)st.st_size;
+
+    return TRUE;
+}
+
+/* ============================================================
+ * Device capacity
+ * ============================================================ */
+
+static gboolean
+naqall_get_device_size(
+    const gchar *path,
+    guint64 *size,
+    GError **error)
+{
+    g_return_val_if_fail(path != NULL, FALSE);
+    g_return_val_if_fail(size != NULL, FALSE);
+
+    *size = 0;
+
+    #ifdef __linux__
+
+    /*
+     * Linux exposes block-device capacity through sysfs.
+     * The value is expressed in 512-byte sectors.
+     */
+
+    gchar *device = g_path_get_basename(path);
+
+    gchar *sysfs_path = g_build_filename(
+        "/sys/class/block",
+        device,
+        "size",
+        NULL
+    );
+
+    gchar *contents = NULL;
+    gboolean success = FALSE;
+
+    if (g_file_get_contents(sysfs_path, &contents, NULL, error))
+    {
+        gchar *end = NULL;
+        guint64 sectors = g_ascii_strtoull(contents, &end, 10);
+
+        if (end != contents && sectors > 0 &&
+            sectors <= G_MAXUINT64 / 512)
+        {
+            *size = sectors * 512;
+            success = TRUE;
+        }
+        else
+        {
+            g_set_error_literal(
+                error,
+                G_FILE_ERROR,
+                G_FILE_ERROR_INVAL,
+                "Invalid device capacity reported by sysfs."
+            );
+        }
+    }
+
+    g_free(contents);
+    g_free(sysfs_path);
+    g_free(device);
+
+    return success;
+
+    #elif defined(__FreeBSD__)
+
+    /*
+     * FreeBSD diskinfo reports device capacity.
+     */
+
+    gchar *argv[] = {
+        "diskinfo",
+        (gchar *)path,
+        NULL
+    };
+
+    gchar *stdout_data = NULL;
+    GError *spawn_error = NULL;
+    gint exit_status = 0;
+
+    gboolean success = g_spawn_sync(
+        NULL,
+        argv,
+        NULL,
+        G_SPAWN_SEARCH_PATH,
+        NULL,
+        NULL,
+        &stdout_data,
+        NULL,
+        &exit_status,
+        &spawn_error
+    );
+
+    if (!success)
+    {
+        g_propagate_prefixed_error(
+            error,
+            spawn_error,
+            "Cannot execute diskinfo: "
+        );
+
+        g_free(stdout_data);
+        return FALSE;
+    }
+
+    if (!WIFEXITED(exit_status) || WEXITSTATUS(exit_status) != 0)
+    {
+        g_set_error_literal(
+            error,
+            G_FILE_ERROR,
+            G_FILE_ERROR_FAILED,
+            "diskinfo could not determine device capacity."
+        );
+
+        g_free(stdout_data);
+        return FALSE;
+    }
+
+    gchar **fields = g_strsplit_set(stdout_data, " \t\n", -1);
+
+    for (gint i = 0; fields[i] != NULL; i++)
+    {
+        if (fields[i][0] == '\0')
+            continue;
+
+        gchar *end = NULL;
+        guint64 capacity = g_ascii_strtoull(fields[i], &end, 10);
+
+        if (end != fields[i] && *end == '\0' && capacity > 0)
+        {
+            *size = capacity;
+            break;
+        }
+    }
+
+    g_strfreev(fields);
+    g_free(stdout_data);
+
+    if (*size == 0)
+    {
+        g_set_error_literal(
+            error,
+            G_FILE_ERROR,
+            G_FILE_ERROR_FAILED,
+            "Could not parse device capacity from diskinfo."
+        );
+
+        return FALSE;
+    }
+
+    return TRUE;
+
+    #else
+
+    g_set_error_literal(
+        error,
+        G_FILE_ERROR,
+        G_FILE_ERROR_NOSYS,
+        "Device capacity detection is not supported on this platform."
+    );
+
+    return FALSE;
+
+    #endif
+}
+
