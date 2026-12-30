@@ -1,24 +1,18 @@
-/***********************************************************\
-######################## MIT License ########################
-######### Copyright (c) 2026 Mahmood Shakir Qasmi ###########
 
-Permission is hereby granted, free of charge, to any person 
-obtaining a copy of this software and associated documentation 
-files (the "Software"), to deal in the Software without 
-restriction, including without limitation the rights to use, 
-copy, modify, merge, publish, distribute, sublicense, and/or 
-sell copies of the Software, and to permit persons to whom the 
-Software is furnished to do so, subject to the following 
-conditions:
-
-The above copyright notice and this permission notice shall be 
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, 
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES 
-OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND 
-NONINFRINGEMENT.
-\***********************************************************/
+/*
+ * Naqqall - USB Image Burning Application
+ *
+ * GTK 3
+ *
+ * Targets:
+ *   Debian 13
+ *   FreeBSD 15
+ *   OpenBSD (device discovery not implemented)
+ *
+ * Window: 800 x 400 pixels, non-resizable.
+ *
+ * Image writing is NOT implemented.
+ */
 
 #include <gtk/gtk.h>
 #include <stdlib.h>
@@ -50,14 +44,14 @@ NONINFRINGEMENT.
  * Data structures
  * ============================================================ */
 
-typedef struct{
+typedef struct {
     GtkWidget *window;
     GtkWidget *image_entry;
     GtkWidget *device_combo;
     GtkWidget *progress;
     GtkWidget *status;
     GtkWidget *burn_button;
-
+    GtkWidget *simulate_check;
 } Naqqall;
 
 
@@ -435,82 +429,107 @@ burn_image(GtkButton *button, gpointer data){
     gtk_widget_destroy(dialog);
 
     if (response == GTK_RESPONSE_YES){
-        set_status(app, "Simulating image writing...");
 
-        GtkWidget *info = gtk_message_dialog_new(
-            GTK_WINDOW(app->window),
-                                                 GTK_DIALOG_MODAL,
-                                                 GTK_MESSAGE_INFO,
-                                                 GTK_BUTTONS_OK,
-                                                 "Simulation completed successfully!\n\n"
-                                                 "No data was written to the USB device."
+        /* Check simulation mode */
+
+        gboolean simulate_only = gtk_toggle_button_get_active(
+            GTK_TOGGLE_BUTTON(app->simulate_check)
         );
 
-        gtk_dialog_run(GTK_DIALOG(info));
-        gtk_widget_destroy(info);
-    }
-    /*if (response == GTK_RESPONSE_YES){
-        g_print("[DEBUG] Starting image writing...\n");
+        if (simulate_only){
 
-        set_status(app, "Writing image to USB device...");
+            /* ================================================
+             * Simulation mode
+             * ================================================ */
 
-        gtk_widget_set_sensitive(app->burn_button, FALSE);
+            g_print("[DEBUG] Simulation mode enabled.\n");
 
-        gchar *argv[] =
-        {
-            "pkexec",
-            "dd",
-            g_strdup_printf("if=%s", image),
-            g_strdup_printf("of=%s", device),
-            "bs=4M",
-            "status=progress",
-            "conv=fsync",
-            NULL
-        };
-
-        GError *error = NULL;
-        gint exit_status = 0;
-
-        gboolean success = g_spawn_sync(
-            NULL,
-            argv,
-            NULL,
-            G_SPAWN_SEARCH_PATH,
-            NULL,
-            NULL,
-            NULL,
-            NULL,
-            &exit_status,
-            &error
-        );
-
-        g_free(argv[2]);
-        g_free(argv[3]);
-
-        gtk_widget_set_sensitive(app->burn_button, TRUE);
-
-        if (!success){
-            g_print("[ERROR] Failed to execute dd: %s\n",
-                    error->message);
-
-            set_status(app, "Failed to start image writing.");
+            set_status(app, "Simulating image writing...");
 
             GtkWidget *info = gtk_message_dialog_new(
                 GTK_WINDOW(app->window),
                                                      GTK_DIALOG_MODAL,
-                                                     GTK_MESSAGE_ERROR,
+                                                     GTK_MESSAGE_INFO,
                                                      GTK_BUTTONS_OK,
-                                                     "Failed to start image writing:\n%s",
-                                                     error->message
+                                                     "Simulation completed successfully!\n\n"
+                                                     "No data was written to the USB device."
             );
 
             gtk_dialog_run(GTK_DIALOG(info));
             gtk_widget_destroy(info);
 
-            g_error_free(error);
         }
-        else if (WIFEXITED(exit_status) && WEXITSTATUS(exit_status) == 0){
-            g_print("[DEBUG] Image writing completed successfully.\n");
+        else{
+
+            /* ================================================
+             * Actual image writing
+             * ================================================ */
+
+            g_print("[DEBUG] Starting image writing...\n");
+
+            set_status(app, "Writing image to USB device...");
+
+            gtk_widget_set_sensitive(app->burn_button, FALSE);
+
+            gchar *argv[] =
+            {
+                "pkexec",
+                "dd",
+                g_strdup_printf("if=%s", image),
+                g_strdup_printf("of=%s", device),
+                "bs=4M",
+                "status=progress",
+                "conv=fsync",
+                NULL
+            };
+
+            GError *error = NULL;
+            gint exit_status = 0;
+
+            gboolean success = g_spawn_sync(
+                NULL,
+                argv,
+                NULL,
+                G_SPAWN_SEARCH_PATH,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                &exit_status,
+                &error
+            );
+
+            g_free(argv[2]);
+            g_free(argv[3]);
+
+            gtk_widget_set_sensitive(app->burn_button, TRUE);
+
+            if (!success){
+
+                g_print("[ERROR] Failed to execute dd: %s\n",
+                        error->message);
+
+                set_status(app, "Failed to start image writing.");
+
+                GtkWidget *info = gtk_message_dialog_new(
+                    GTK_WINDOW(app->window),
+                                                         GTK_DIALOG_MODAL,
+                                                         GTK_MESSAGE_ERROR,
+                                                         GTK_BUTTONS_OK,
+                                                         "Failed to start image writing:\n%s",
+                                                         error->message
+                );
+
+                gtk_dialog_run(GTK_DIALOG(info));
+                gtk_widget_destroy(info);
+
+                g_error_free(error);
+
+            }
+            else if (WIFEXITED(exit_status) &&
+                WEXITSTATUS(exit_status) == 0){
+
+                g_print("[DEBUG] Image writing completed successfully.\n");
 
             set_status(app, "Image writing completed successfully.");
 
@@ -525,32 +544,38 @@ burn_image(GtkButton *button, gpointer data){
 
             gtk_dialog_run(GTK_DIALOG(info));
             gtk_widget_destroy(info);
+
+                }
+                else{
+
+                    g_print("[ERROR] dd failed. Exit status: %d\n",
+                            exit_status);
+
+                    set_status(app, "Image writing failed.");
+
+                    GtkWidget *info = gtk_message_dialog_new(
+                        GTK_WINDOW(app->window),
+                                                             GTK_DIALOG_MODAL,
+                                                             GTK_MESSAGE_ERROR,
+                                                             GTK_BUTTONS_OK,
+                                                             "Image writing failed!\n\n"
+                                                             "Please check the image and destination device."
+                    );
+
+                    gtk_dialog_run(GTK_DIALOG(info));
+                    gtk_widget_destroy(info);
+                }
         }
-        else{
-            g_print("[ERROR] dd failed. Exit status: %d\n",
-                    exit_status);
-
-            set_status(app, "Image writing failed.");
-
-            GtkWidget *info = gtk_message_dialog_new(
-                GTK_WINDOW(app->window),
-                                                     GTK_DIALOG_MODAL,
-                                                     GTK_MESSAGE_ERROR,
-                                                     GTK_BUTTONS_OK,
-                                                     "Image writing failed!\n\n"
-                                                     "Please check the image and destination device."
-            );
-
-            gtk_dialog_run(GTK_DIALOG(info));
-            gtk_widget_destroy(info);
-        }
-    }*/
+    }
     else if (response == GTK_RESPONSE_NO){
+
         g_print("[DEBUG] NO response received!\n");
 
         set_status(app, "Operation cancelled.");
+
     }
     else{
+
         g_print("[DEBUG] Unexpected response: %d\n", response);
 
         set_status(app, "Unexpected confirmation dialog response.");
@@ -908,6 +933,32 @@ main(int argc, char *argv[]){
                        FALSE,
                        10
     );
+
+    /* Simulation checkbox */
+
+    app.simulate_check = gtk_check_button_new_with_label(
+        "Simulate Only"
+    );
+
+    /* Enabled by default for safety. */
+    gtk_toggle_button_set_active(
+        GTK_TOGGLE_BUTTON(app.simulate_check),
+                                 TRUE
+    );
+
+    gtk_widget_set_halign(
+        app.simulate_check,
+        GTK_ALIGN_START
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(main_box),
+                       app.simulate_check,
+                       FALSE,
+                       FALSE,
+                       0
+    );
+
 
     /* Status */
 
