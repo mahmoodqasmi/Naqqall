@@ -9,7 +9,7 @@ Naqqall provides a simple graphical interface for selecting disk images,
 choosing destination devices, checking device capacity, and writing
 images to removable storage media. The application is also intended to support Linux and other
 compatible Unix-like operating systems that run compatible versions of GTK
-and have the necessary backed utilities such as "dd". Naqqall includes a simulation mode that allows users to test the
+and have the necessary backed utilities such as "dd". Naqqall also includes a *simulation* mode that allows users to test the
 image-writing workflow without modifying the destination device.
 
 ## Features
