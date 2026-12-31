@@ -656,6 +656,7 @@ apply_css(void){
      " background-color: #19b5a5;"
      " border-radius: 5px;"
      "}";*/
+    // On second thought, let's just stick with system colours
     const gchar *css =
     "window { }"
     "label { }"
