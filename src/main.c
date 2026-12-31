@@ -698,6 +698,91 @@ apply_css(void){
 
 
 /* ============================================================
+ * About dialog
+ * ============================================================ */
+
+static void
+show_about(GtkWidget *widget G_GNUC_UNUSED, gpointer data)
+{
+    GtkWidget *dialog = gtk_about_dialog_new();
+
+    gtk_about_dialog_set_program_name(
+        GTK_ABOUT_DIALOG(dialog),
+                                      "Naqqall"
+    );
+
+    gtk_about_dialog_set_version(
+        GTK_ABOUT_DIALOG(dialog),
+                                 "1.0"
+    );
+
+    gtk_about_dialog_set_comments(
+        GTK_ABOUT_DIALOG(dialog),
+                                  "A simple USB image writer written in GTK\naimed at FreeBSD/GhostBSD."
+    );
+
+    gtk_about_dialog_set_copyright(
+        GTK_ABOUT_DIALOG(dialog),
+                                   "Designed and written by Mahmood Shakir Qasmi\nCopyright (c) 2026 Mahmood Shakir Qasmi\nLicensed under the MIT License.\nKindy retain this original attribution in all future versions."
+    );
+
+    /*gtk_about_dialog_set_website(
+        GTK_ABOUT_DIALOG(dialog),
+                                 "https://noneatthistime.com"
+    );*/
+
+    /*gtk_about_dialog_set_logo_icon_name(
+        GTK_ABOUT_DIALOG(dialog),
+                                        "drive-removable-media"
+    );*/
+
+    GdkPixbuf *original_logo = gdk_pixbuf_new_from_file(
+        "images/icon.png",
+        NULL
+    );
+
+    GdkPixbuf *about_logo = NULL;
+
+    if (original_logo) {
+        about_logo = gdk_pixbuf_scale_simple(
+            original_logo,
+            100,
+            100,
+            GDK_INTERP_BILINEAR
+        );
+
+        g_object_unref(original_logo);
+    }
+
+    if (about_logo) {
+        gtk_about_dialog_set_logo(
+            GTK_ABOUT_DIALOG(dialog),
+                                  about_logo
+        );
+
+        g_object_unref(about_logo);
+    }
+
+    gtk_window_set_transient_for(
+        GTK_WINDOW(dialog),
+                                 GTK_WINDOW(data)
+    );
+
+    gtk_window_set_modal(
+        GTK_WINDOW(dialog),
+                         TRUE
+    );
+
+    gtk_dialog_run(GTK_DIALOG(dialog));
+
+    gtk_widget_destroy(dialog);
+}
+
+
+
+
+
+/* ============================================================
  * Main application
  * ============================================================ */
 
@@ -708,6 +793,45 @@ main(int argc, char *argv[]){
     Naqqall app = {0};
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+
+    //Debug Code
+    /*GError *error = NULL;
+
+    gboolean loaded = gtk_window_set_icon_from_file(
+        GTK_WINDOW(app.window),
+                                                    "images/icon.png",
+                                                    &error
+    );
+
+    if (loaded) {
+        g_print("SUCCESS: Application icon loaded!\n");
+    } else {
+        g_print("ICON ERROR: %s\n", error->message);
+        g_error_free(error);
+    }*/
+
+    /* Application icon */
+    GError *icon_error = NULL;
+
+    GdkPixbuf *app_icon = gdk_pixbuf_new_from_file(
+        "images/icon.png",
+        &icon_error
+    );
+
+    if (app_icon) {
+        gtk_window_set_icon(
+            GTK_WINDOW(app.window),
+                            app_icon
+        );
+
+        g_object_unref(app_icon);
+    } else {
+        g_warning("Unable to load application icon: %s",
+                  icon_error->message);
+
+        g_error_free(icon_error);
+    }
+    ////End Application icon////
 
     gtk_window_set_title(
         GTK_WINDOW(app.window),
@@ -990,6 +1114,29 @@ main(int argc, char *argv[]){
     );
 
     GtkWidget *spacer = gtk_label_new("");
+
+
+    /* About button */
+
+    GtkWidget *about_button = gtk_button_new_with_label(
+        "About"
+    );
+
+    g_signal_connect(
+        about_button,
+        "clicked",
+        G_CALLBACK(show_about),
+                     app.window
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(bottom),
+                       about_button,
+                       FALSE,
+                       FALSE,
+                       0
+    );
+    ///End Bottom Controls///
 
     gtk_box_pack_start(
         GTK_BOX(bottom),
