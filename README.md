@@ -368,10 +368,6 @@ write-progress reporting may require further development.
 
 ## License
 
-Specify your preferred open-source license here.
-
-For example:
-
 MIT License
 
 See the LICENSE file for details.
