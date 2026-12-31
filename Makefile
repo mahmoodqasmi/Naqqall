@@ -4,11 +4,12 @@ TARGET   = naqqall
 SOURCE   = src/main.c
 
 PKG_CONFIG = pkg-config
-GTK_CFLAGS = $(shell $(PKG_CONFIG) --cflags gtk+-3.0)
-GTK_LIBS   = $(shell $(PKG_CONFIG) --libs gtk+-3.0)
+GTK_CFLAGS != $(PKG_CONFIG) --cflags gtk+-3.0
+GTK_LIBS   != $(PKG_CONFIG) --libs gtk+-3.0
+OS_LDFLAGS != [ "$$(uname -s)" = "FreeBSD" ] && echo "-ldevinfo" || true
 
 CFLAGS  = -Wall -Wextra -O2 $(GTK_CFLAGS)
-LDFLAGS = $(GTK_LIBS)
+LDFLAGS = $(GTK_LIBS) $(OS_LDFLAGS)
 
 all: $(TARGET)
 
