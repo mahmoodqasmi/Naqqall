@@ -38,8 +38,11 @@ NONINFRINGEMENT.
 #endif
 
 #ifdef __FreeBSD__
+#include <sys/wait.h>
 #include <sys/disk.h>
+#include <devinfo.h>
 #endif
+
 
 #define WINDOW_WIDTH  800
 #define WINDOW_HEIGHT 400
