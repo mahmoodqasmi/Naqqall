@@ -2,6 +2,7 @@
 
 Naqqall is a lightweight, GTK-based desktop application designed primarily for FreeBSD and GhostBSD users to write operating system images to USB storage devices.
 <p style="color: red;"><strong>⚠️ WARNING:</strong> Working for FreeBSD 15, but please treat it as an early beta. New functionality has yet to be tested on Liunx.</p>
+
 ![Naqqall Screenshot](images/Naqqall_Screenshot.png)
 
 Naqqall provides a simple graphical interface for selecting disk images,
