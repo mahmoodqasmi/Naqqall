@@ -1,26 +1,30 @@
+.POSIX:
 
-CC       = cc
-TARGET   = naqqall
-SOURCE   = src/main.c
-
+CC         = cc
 PKG_CONFIG = pkg-config
-GTK_CFLAGS != $(PKG_CONFIG) --cflags gtk+-3.0
-GTK_LIBS   != $(PKG_CONFIG) --libs gtk+-3.0
-OS_LDFLAGS != [ "$$(uname -s)" = "FreeBSD" ] && echo "-ldevinfo" || true
+GLIB_RES   = glib-compile-resources
 
-CFLAGS  = -Wall -Wextra -O2 $(GTK_CFLAGS)
-LDFLAGS = $(GTK_LIBS) $(OS_LDFLAGS)
+TARGET     = naqqall
+SOURCE     = src/main.c
+RES_XML    = naqqall.gresource.xml
+RES_C      = src/resources.c
+ICON       = images/icon.png
+
+CFLAGS     = -Wall -Wextra -O2
+LDFLAGS    =
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCE)
-	$(CC) $(CFLAGS) $(SOURCE) -o $(TARGET) $(LDFLAGS)
+$(RES_C): $(RES_XML) $(ICON)
+	$(GLIB_RES) $(RES_XML) --target=$(RES_C) --generate-source
+
+$(TARGET): $(SOURCE) $(RES_C)
+	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags gtk+-3.0` $(SOURCE) $(RES_C) -o $(TARGET) `$(PKG_CONFIG) --libs gtk+-3.0` $(LDFLAGS)
 
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGET) $(RES_C)
 
 install: $(TARGET)
-	install -d $(DESTDIR)/usr/local/bin
-	install -m 755 $(TARGET) $(DESTDIR)/usr/local/bin/$(TARGET)
-
-.PHONY: all clean install
+	mkdir -p $(DESTDIR)/usr/local/bin
+	cp $(TARGET) $(DESTDIR)/usr/local/bin/$(TARGET)
+	chmod 755 $(DESTDIR)/usr/local/bin/$(TARGET)
